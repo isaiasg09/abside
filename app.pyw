@@ -10,7 +10,7 @@ HERE = Path(__file__).resolve().parent; sys.path.insert(0, str(HERE)); sys.dont_
 BROWSERS = [Path(os.environ.get(v, "C:/none")) / p for p in ("Microsoft/Edge/Application/msedge.exe", "Google/Chrome/Application/chrome.exe") for v in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA")]
 
 def say(text):
-    import ctypes; ctypes.windll.user32.MessageBoxW(0, text, "Skill Manager", 0x10)
+    import ctypes; ctypes.windll.user32.MessageBoxW(0, text, "Abside", 0x10)
 
 def window(url, data):
     """Opens the browser he already has, without tabs, with its own small profile. The process ends when its last window closes."""

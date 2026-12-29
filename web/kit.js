@@ -30,14 +30,14 @@ export async function api(path, body) {
   let r, out;
   try {
     r = await fetch("/api/" + path, { method: body ? "POST" : "GET", headers: { "X-Token": token || "", ...(body && { "Content-Type": "application/json" }) }, body: body && JSON.stringify(body) }); out = await r.json();
-  } catch { throw Object.assign(new Error("The app isn't answering. Close this window and open Skill Manager again. Nothing you applied is lost."), { kind: "gone" }); }
-  if (!r.ok) throw Object.assign(new Error(r.status === 403 ? "This window is from an earlier start of the app. Close it and open Skill Manager again." : out.error), { kind: r.status === 403 ? "gone" : out.kind });
+  } catch { throw Object.assign(new Error("The app isn't answering. Close this window and open Abside again. Nothing you applied is lost."), { kind: "gone" }); }
+  if (!r.ok) throw Object.assign(new Error(r.status === 403 ? "This window is from an earlier start of the app. Close it and open Abside again." : out.error), { kind: r.status === 403 ? "gone" : out.kind });
   return out;
 }
 
 // ---- what the screens share
 const saved = JSON.parse(sessionStorage.state || "{}");
-export const app = { board: null, by: new Map(), view: saved.view || "board", here: saved.here || "daily", preset: saved.preset || null, filter: "all", selected: new Set(), lastSelected: null, query: "", open: null, changes: saved.changes || [], answers: saved.answers || {}, news: saved.news || 0, jobs: {}, dragging: null };
+export const app = { board: null, by: new Map(), view: saved.view || "board", here: saved.here || "daily", preset: saved.preset || null, filter: "all", selected: new Set(), lastSelected: null, presetWrites: 0, query: "", open: null, changes: saved.changes || [], answers: saved.answers || {}, news: saved.news || 0, jobs: {}, dragging: null };
 export const views = {};   // {id: {label, icon, draw(root), side?, places?}}
 export function keep() { const { view, here, preset, changes, answers, news } = app; sessionStorage.state = JSON.stringify({ view, here, preset, changes, answers, news }); }
 export const redraw = () => dispatchEvent(new Event("redraw"));

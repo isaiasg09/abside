@@ -24,14 +24,16 @@ export function reader() {
   if (p?.show) r.append(el(".note.warn", {}, el("strong", {}, "Old folder path"), el("p", {}, `${many(p.files, "file")} still ${p.files === 1 ? "has" : "have"} the folder where this skill was before.`), p.can_fix && el("button.btn", { onclick: () => fixPaths([s.name]) }, "Fix paths"), el("button.link", { onclick: async () => { await api("fix-close", { skill: s.name }); dispatchEvent(new Event("reload")); } }, "Close this warning")));
   if (s.copy) { r.append(el("p", {}, "This is an old copy from the archive. You can read it after it is restored.")); return; }
   const inPresets = presetsOf(s.name), allPresets = presets();
-  r.append(el("details", {},
+  r.append(el("details", { "data-fold": "presets" },
     el("summary", {}, inPresets.length ? `In ${many(inPresets.length, "preset")}` : "Presets"),
-    allPresets.length
-      ? el(".preset-checks", {}, allPresets.map(p => el("label.preset-check", {},
-          el("input", { type: "checkbox", checked: p.skills.includes(s.name), onchange: () => toggleSkillInPreset(s.name, p) }),
-          el("span", {}, p.name))))
-      : el("p.soft", {}, "No presets yet."),
-    el("button.link", { onclick: () => openPresetEditor(null, [s.name]) }, "New preset with this skill")));
+    app.board.presets_error
+      ? el("p.note.warn", {}, app.board.presets_error)
+      : allPresets.length
+        ? el(".preset-checks", {}, allPresets.map(p => el("label.preset-check", {},
+            el("input", { type: "checkbox", checked: p.skills.includes(s.name), onchange: () => toggleSkillInPreset(s.name, p) }),
+            el("span", {}, p.name))))
+        : el("p.soft", {}, "No presets yet."),
+    !app.board.presets_error && el("button.link", { onclick: () => openPresetEditor(null, [s.name]) }, "New preset with this skill")));
   if (extra.mentions) { const out = extra.mentions[s.name] || [], into = app.board.skills.map(x => x.name).filter(n => extra.mentions[n]?.includes(s.name)), go = n => el("li", {}, el("button.link", { onclick: () => { app.open = n; redraw(); } }, n)), both = new Set([...out, ...into]);
     r.append(el("details", {}, el("summary", {}, both.size ? `Linked with ${many(both.size, "skill")}` : "Linked with no other skill"), out.length ? [el("p.soft", {}, "Its text names"), el("ul.linked", {}, out.map(go))] : "", into.length ? [el("p.soft", {}, "Named in the text of"), el("ul.linked", {}, into.map(go))] : "", both.size ? "" : el("p.soft", {}, "Its text names no other skill, and no other skill names it."))); }
   const main = el("div"); r.append(main);

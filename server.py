@@ -19,7 +19,8 @@ CHOICES = {"look": ("list", "cards", "columns", "map"), "theme": ("system", "lig
 PRESET_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,60}$")
 LIMIT = 1_000_000
 
-def _safe_name(s): return isinstance(s, str) and 1 <= len(s) <= 120 and s not in (".", "..") and not any(c in "/\\\x00" or ord(c) < 32 for c in s)
+def _clean_str(s): return isinstance(s, str) and not any(0xD800 <= ord(c) <= 0xDFFF for c in s)
+def _safe_name(s): return _clean_str(s) and 1 <= len(s) <= 240 and s not in (".", "..") and not any(c in "/\\\x00" or ord(c) < 32 for c in s)
 def _slug(name, taken):
     base = re.sub(r"[^a-z0-9]+", "-", "".join(c for c in unicodedata.normalize("NFD", name) if unicodedata.category(c) != "Mn").lower()).strip("-")[:54] or "preset"
     pid, n = base, 2
@@ -55,26 +56,37 @@ class App:
         except ValueError: saved = {}
         return {k: saved.get(k) if saved.get(k) in ok else ok[0] for k, ok in CHOICES.items()}
 
-    def presets(self):
-        try: raw = json.loads(disk.read(self.cfg.data / "presets.json") or b"{}").get("presets", [])
-        except (ValueError, AttributeError): return []
-        out = []
-        if not isinstance(raw, list): return []
-        for p in raw[:100]:
-            if not isinstance(p, dict) or not isinstance(p.get("id"), str) or not PRESET_ID.fullmatch(p["id"]) or not isinstance(p.get("name"), str) or not p["name"].strip(): continue
-            skills = list(dict.fromkeys(s for s in (p.get("skills") if isinstance(p.get("skills"), list) else []) if _safe_name(s)))[:500]
-            keep = set(skills); raw_homes = p.get("homes") if isinstance(p.get("homes"), dict) else {}
-            homes = {k: v for k, v in raw_homes.items() if k in keep and isinstance(v, str) and PRESET_ID.fullmatch(v) and v not in (DAILY, ARCHIVE)}
-            out.append({"id": p["id"], "name": p["name"].strip()[:60], "note": (p.get("note") if isinstance(p.get("note"), str) else "").strip()[:240], "skills": skills, "homes": homes})
-        return out
+    def _read_presets(self):
+        pfile = self.cfg.data / "presets.json"
+        try: raw_bytes = disk.read(pfile)
+        except OSError: return [], "Your presets file (data\\presets.json) couldn't be read. Close any program using it before changing presets."
+        if raw_bytes is None: return [], None
+        try: doc = json.loads(raw_bytes)
+        except (ValueError, RecursionError): return [], "Your presets file (data\\presets.json) is damaged. Fix or move it before changing presets."
+        if not isinstance(doc, dict) or not isinstance(doc.get("presets"), list): return [], "Your presets file (data\\presets.json) has an unexpected format. Fix or move it before changing presets."
+        out, seen_ids = [], set()
+        for p in doc["presets"]:
+            if not isinstance(p, dict): return [], "Your presets file (data\\presets.json) is damaged. Fix or move it before changing presets."
+            pid, name, note, raw_skills, raw_homes, rev = p.get("id"), p.get("name"), p.get("note", ""), p.get("skills"), p.get("homes", {}), p.get("rev", 1)
+            if not (isinstance(pid, str) and PRESET_ID.fullmatch(pid) and pid not in seen_ids and _clean_str(name) and 1 <= len(name.strip()) <= 60 and _clean_str(note) and len(note.strip()) <= 240):
+                return [], "Your presets file (data\\presets.json) is damaged. Fix or move it before changing presets."
+            if not (isinstance(raw_skills, list) and len(raw_skills) <= 500 and all(_safe_name(s) for s in raw_skills)):
+                return [], "Your presets file (data\\presets.json) is damaged. Fix or move it before changing presets."
+            if not (isinstance(raw_homes, dict) and all(_safe_name(k) and _safe_name(v) and v not in (DAILY, ARCHIVE) for k, v in raw_homes.items())):
+                return [], "Your presets file (data\\presets.json) is damaged. Fix or move it before changing presets."
+            if type(rev) is not int or rev < 1: return [], "Your presets file (data\\presets.json) is damaged. Fix or move it before changing presets."
+            seen_ids.add(pid); skills = list(dict.fromkeys(raw_skills)); keep = set(skills)
+            out.append({"id": pid, "name": name.strip(), "note": note.strip(), "skills": skills, "homes": {k: v for k, v in raw_homes.items() if k in keep}, "rev": rev})
+        return out, None
 
     def board(self, q):
         version = self.watch.version  # first: what ends while this reads must make the window ask again
         cfg = self.cfg; topics, every, undo, names = cfg.topics(), scan.everything(cfg), self.engine.last(), set()
         skills = [{k: s[k] for k in ("name", "place", "description", "locked", "pack", "inner")} for s in every if not (s["name"] in names or names.add(s["name"]))]
         setup = "before" if disk.there(cfg.toggle.parent / "store/state.json") else "vault"
+        presets, presets_error = self._read_presets()
         return {"places": [{"id": p, "label": cfg.label(p, topics)} for p in (DAILY, *topics, ARCHIVE)], "skills": skills, "health": scan.health(cfg, None), "paths": paths.marks(cfg), "updates": self.updates.status(),
-                "undo": undo and {"title": undo["title"], "time": undo["time"]}, "unfinished": self.engine.unfinished(), "choices": self.choices(), "presets": self.presets(), "setup": setup, "practice": bool(cfg.raw.get("practice")), "agents": [a for a, _ in cfg.links], "version": version}
+                "undo": undo and {"title": undo["title"], "time": undo["time"]}, "unfinished": self.engine.unfinished(), "choices": self.choices(), "presets": presets, "presets_error": presets_error, "setup": setup, "practice": bool(cfg.raw.get("practice")), "agents": [a for a, _ in cfg.links], "version": version}
 
     def tick(self, q):
         """Asked every 5 seconds by an open window."""
@@ -112,9 +124,11 @@ class App:
         if not self.turn.acquire(timeout=15): raise busy
         try:
             own = own[0]() if own and callable(own[0]) else own   # where the text is now, not where it was before the wait
-            ids = lambda: {h["id"] for h in self.engine.history()}; before, open_ = ids(), self.engine.unfinished(); self.watch.look(True)
-            try: return act()
-            finally: self.watch.absorb({*own, *self.engine.touched([*(ids() - before), *([open_["id"]] if open_ else [])])}); self.count_paths()
+            ids = lambda: {h["id"] for h in self.engine.history()}; before, open_ = ids(), self.engine.unfinished(); self.watch.look(True); res = None
+            try: res = act(); return res
+            finally:
+                self.watch.absorb({*own, *self.engine.touched([*(ids() - before), *([open_["id"]] if open_ else [])])})
+                if not (isinstance(res, dict) and res.get("conflict")): self.count_paths()
         finally: self.turn.release()
     def apply(self, b): changes, answers, seen = *self._pending(b), want(b, "seen", str); return self._do(lambda: self.engine.apply(changes, answers, seen))
     def undo(self, b): seen = want(b, "seen", str); return self._do(lambda: self.engine.undo(seen))
@@ -155,27 +169,36 @@ class App:
     def preset_save(self, b):
         pid = b.get("id")
         if pid is not None and (not isinstance(pid, str) or (pid and not PRESET_ID.fullmatch(pid))): raise Bad("id")
-        name = want(b, "name", str).strip()
+        base = b.get("base")
+        if pid and (type(base) is not int or base < 1): raise Bad("base")
+        raw_name = want(b, "name", str)
+        if not _clean_str(raw_name): raise Bad("name")
+        name = raw_name.strip()
         if not name: raise Problem("Write a name for this preset.")
         if len(name) > 60: raise Bad("name")
-        note = want(b, "note", str, "").strip()
+        raw_note = want(b, "note", str, "")
+        if not _clean_str(raw_note): raise Bad("note")
+        note = raw_note.strip()
         if len(note) > 240: raise Bad("note")
         raw_skills = want(b, "skills", list)
         if len(raw_skills) > 500 or not all(_safe_name(s) for s in raw_skills): raise Bad("skills")
         skills = list(dict.fromkeys(raw_skills))
         raw_homes = want(b, "homes", dict, {})
-        if not all(_safe_name(k) and isinstance(v, str) and PRESET_ID.fullmatch(v) and v not in (DAILY, ARCHIVE) for k, v in raw_homes.items()): raise Bad("homes")
+        if not all(_safe_name(k) and _safe_name(v) and v not in (DAILY, ARCHIVE) for k, v in raw_homes.items()): raise Bad("homes")
         live = scan.skills(self.cfg)
         with self.jobs_lock:
-            items = self.presets(); old = next((p for p in items if p["id"] == pid), None) if pid else None
+            items, err = self._read_presets()
+            if err: raise Problem(err + " Nothing was changed.")
+            old = next((p for p in items if p["id"] == pid), None) if pid else None
             if pid and not old: raise Problem("This preset isn't there anymore.")
+            if old and base != old["rev"]: raise Problem("This preset changed in another window. Reload and try again.")
             if not old and len(items) >= 100: raise Problem("You already have 100 presets. Delete an old one before adding more.")
             if any(p["id"] != (old["id"] if old else None) and p["name"].lower() == name.lower() for p in items): raise Problem("There is already a preset with this name.")
             keep = set(skills); homes = {k: v for k, v in (old["homes"] if old else {}).items() if k in keep}
             homes.update({k: v for k, v in raw_homes.items() if k in keep})
             for s in skills:
                 if s in live and live[s]["place"] not in (DAILY, ARCHIVE): homes[s] = live[s]["place"]
-            entry = {"id": old["id"] if old else _slug(name, {p["id"] for p in items}), "name": name, "note": note, "skills": skills, "homes": homes}
+            entry = {"id": old["id"] if old else _slug(name, {p["id"] for p in items}), "name": name, "note": note, "skills": skills, "homes": homes, "rev": (old["rev"] + 1) if old else 1}
             if old: items[items.index(old)] = entry
             else: items.append(entry)
             disk.write(self.cfg.data / "presets.json", json.dumps({"presets": items}, ensure_ascii=False, indent=1).encode())
@@ -185,9 +208,15 @@ class App:
     def preset_delete(self, b):
         pid = want(b, "id", str)
         if not pid or not PRESET_ID.fullmatch(pid): raise Bad("id")
+        base = b.get("base")
+        if base is not None and (type(base) is not int or base < 1): raise Bad("base")
         with self.jobs_lock:
-            items = self.presets(); rest = [p for p in items if p["id"] != pid]
-            if len(rest) == len(items): raise Problem("This preset isn't there anymore.")
+            items, err = self._read_presets()
+            if err: raise Problem(err + " Nothing was changed.")
+            old = next((p for p in items if p["id"] == pid), None)
+            if not old: raise Problem("This preset isn't there anymore.")
+            if base is not None and base != old["rev"]: raise Problem("This preset changed in another window. Reload and try again.")
+            rest = [p for p in items if p["id"] != pid]
             disk.write(self.cfg.data / "presets.json", json.dumps({"presets": rest}, ensure_ascii=False, indent=1).encode())
             self.watch.bump()
         return {"presets": rest}

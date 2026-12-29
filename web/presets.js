@@ -1,8 +1,18 @@
 // Presets: named bundles of skills that stage safe pending moves into Daily and return them to their vault topics.
-import { $, api, app, busy, change, dot, el, icon, keep, label, many, placeOf, places, presets, redraw, say, sheet, toast } from "./kit.js";
+import { $, api, app, busy, change, dot, el, icon, keep, label, many, placeOf, places, presetBy, presets, redraw, say, sheet, toast } from "./kit.js";
 import { drop, put } from "./board.js";
 
 const isVaultPlace = id => Boolean(id && id !== "daily" && id !== "archive" && places().some(p => p.id === id));
+const was = n => n === 1 ? "was" : "were";
+const is = n => n === 1 ? "is" : "are";
+let saveQueue = Promise.resolve();
+const enqueue = fn => (saveQueue = saveQueue.then(fn, fn));
+const refreshing = new Map(), ownRefreshed = new Map();
+async function writePreset(path, payload) {
+  app.presetWrites++;
+  try { const res = await api(path, payload); app.presetWrites++; app.board.presets = res.presets; return res; }
+  catch (e) { app.presetWrites++; throw e; }
+}
 
 export function presetStats(p) {
   let present = 0, inDaily = 0, missingDaily = 0, canReturn = 0, noHome = 0, missingDisk = 0, locked = 0;
@@ -18,7 +28,7 @@ export function presetStats(p) {
         if (change(name)?.to === "daily" || isVaultPlace(p.homes?.[name])) canReturn++;
         else noHome++;
       }
-    } else if (!s.locked) {
+    } else if (!s.locked && change(name)?.kind !== "archive") {
       missingDaily++;
     }
   }
@@ -26,21 +36,58 @@ export function presetStats(p) {
 }
 
 export function activatePreset(p) {
-  let staged = 0, already = 0, locked = 0, missing = 0;
+  // Refresh remembered vault topics from current disk places before staging moves to Daily.
+  const freshHomes = {};
+  let homesChanged = false;
+  for (const name of p.skills) {
+    const s = app.by.get(name);
+    if (s && s.place !== "daily" && s.place !== "archive") {
+      freshHomes[name] = s.place;
+      if (p.homes?.[name] !== s.place) homesChanged = true;
+    }
+  }
+  if (homesChanged) {
+    p.homes = { ...(p.homes || {}), ...freshHomes };
+    if (!app.board.presets_error) {
+      const pid = p.id;
+      const job = enqueue(async () => {
+        const cur = presetBy(pid);
+        if (!cur) return null;
+        try {
+          const from = cur.rev || 1;
+          const res = await writePreset("preset-save", { id: cur.id, base: from, name: cur.name, note: cur.note, skills: cur.skills, homes: { ...(cur.homes || {}), ...freshHomes } });
+          ownRefreshed.set(pid, { from, to: res.preset.rev });
+          redraw();
+          return res.preset.rev;
+        } catch (e) { toast("Could not update preset topics", [e.message], { bad: true }); return null; }
+        finally { if (refreshing.get(pid) === job) refreshing.delete(pid); }
+      });
+      refreshing.set(pid, job);
+    }
+  }
+
+  let staged = 0, keptInDaily = 0, archived = 0, already = 0, locked = 0, missing = 0;
   for (const name of p.skills) {
     const s = app.by.get(name);
     if (!s) { missing++; continue; }
     if (s.locked) { locked++; continue; }
+    const c = change(name);
+    if (c && c.kind === "archive") { archived++; continue; }
+    if (s.place === "daily" && c && c.kind === "move") { drop(c); keptInDaily++; continue; }
     if (placeOf(s) === "daily") { already++; continue; }
     put({ kind: "move", skill: name, to: "daily" });
     staged++;
   }
   const lines = [];
   if (staged) lines.push("Nothing changed on disk yet. Open Review changes to apply.");
-  if (already && !staged) lines.push(`All ${many(already, "skill")} are already in Daily.`);
-  if (locked) lines.push(`${many(locked, "locked skill")} was skipped.`);
-  if (missing) lines.push(`${many(missing, "skill")} is not installed right now.`);
-  const title = staged ? `${p.name}: ${many(staged, "skill")} will move to Daily` : `${p.name}: nothing to move`;
+  if (keptInDaily) lines.push(`${many(keptInDaily, "pending move")} away from Daily ${was(keptInDaily)} cancelled.`);
+  if (archived) lines.push(`${many(archived, "skill")} waiting for Archive ${was(archived)} left as-is.`);
+  if (already && !staged && !keptInDaily) lines.push(`${already === 1 ? "1 skill is" : `All ${many(already, "skill")} are`} already in Daily.`);
+  if (locked) lines.push(`${many(locked, "locked skill")} ${was(locked)} skipped.`);
+  if (missing) lines.push(`${many(missing, "skill")} ${is(missing)} not installed right now.`);
+  const title = staged ? `${p.name}: ${many(staged, "skill")} will move to Daily`
+    : keptInDaily ? `${p.name}: ${many(keptInDaily, "skill")} will stay in Daily`
+    : `${p.name}: nothing to move`;
   toast(title, lines, { sure: true });
   say(title);
 }
@@ -61,9 +108,9 @@ export function deactivatePreset(p) {
   }
   const lines = [];
   if (staged) lines.push("Nothing changed on disk yet. Open Review changes to apply.");
-  if (cancelled) lines.push(`${many(cancelled, "pending move")} to Daily was taken off your list.`);
-  if (noHome) lines.push(`${many(noHome, "skill")} stayed in Daily because it has no remembered vault topic. Move it by hand if you want.`);
-  if (locked) lines.push(`${many(locked, "locked skill")} was skipped.`);
+  if (cancelled) lines.push(`${many(cancelled, "pending move")} to Daily ${was(cancelled)} taken off your list.`);
+  if (noHome) lines.push(`${many(noHome, "skill")} stayed in Daily because ${noHome === 1 ? "it has" : "they have"} no remembered vault topic. Move ${noHome === 1 ? "it" : "them"} by hand if you want.`);
+  if (locked) lines.push(`${many(locked, "locked skill")} ${was(locked)} skipped.`);
   const title = staged ? `${p.name}: ${many(staged, "skill")} will return to the vault`
     : cancelled ? `${p.name}: pending moves were cleared`
     : `${p.name}: no skills to return`;
@@ -71,28 +118,39 @@ export function deactivatePreset(p) {
   say(title);
 }
 
-export async function addSkillsToPreset(p, names) {
-  const added = names.filter(n => !p.skills.includes(n));
-  if (!added.length) { toast(p.name, ["Those skills are already in this preset."], { sure: true }); return; }
-  try {
-    const res = await api("preset-save", { id: p.id, name: p.name, note: p.note, skills: [...p.skills, ...added], homes: p.homes });
-    app.board.presets = res.presets; redraw();
-    const title = `Added ${many(added.length, "skill")} to ${p.name}`;
-    toast(title, [], { sure: true }); say(title);
-  } catch (e) { toast("Could not update preset", [e.message], { bad: true }); }
+export function addSkillsToPreset(p, names) {
+  const pid = p.id;
+  return enqueue(async () => {
+    const cur = presetBy(pid);
+    if (!cur) return;
+    const added = names.filter(n => !cur.skills.includes(n));
+    if (!added.length) { toast(cur.name, ["Those skills are already in this preset."], { sure: true }); return; }
+    try {
+      await writePreset("preset-save", { id: cur.id, base: cur.rev || 1, name: cur.name, note: cur.note, skills: [...cur.skills, ...added], homes: cur.homes });
+      redraw();
+      const title = `Added ${many(added.length, "skill")} to ${cur.name}`;
+      toast(title, [], { sure: true }); say(title);
+    } catch (e) { toast("Could not update preset", [e.message], { bad: true }); }
+  });
 }
 
-export async function toggleSkillInPreset(skillName, p) {
-  const has = p.skills.includes(skillName);
-  const next = has ? p.skills.filter(n => n !== skillName) : [...p.skills, skillName];
-  try {
-    const res = await api("preset-save", { id: p.id, name: p.name, note: p.note, skills: next, homes: p.homes });
-    app.board.presets = res.presets; redraw();
-    say(has ? `Removed ${skillName} from ${p.name}.` : `Added ${skillName} to ${p.name}.`);
-  } catch (e) { toast("Could not update preset", [e.message], { bad: true }); }
+export function toggleSkillInPreset(skillName, p) {
+  const pid = p.id;
+  return enqueue(async () => {
+    const cur = presetBy(pid);
+    if (!cur) return;
+    const has = cur.skills.includes(skillName);
+    const next = has ? cur.skills.filter(n => n !== skillName) : [...cur.skills, skillName];
+    try {
+      await writePreset("preset-save", { id: cur.id, base: cur.rev || 1, name: cur.name, note: cur.note, skills: next, homes: cur.homes });
+      redraw();
+      say(has ? `Removed ${skillName} from ${cur.name}.` : `Added ${skillName} to ${cur.name}.`);
+    } catch (e) { toast("Could not update preset", [e.message], { bad: true }); }
+  });
 }
 
 export function openPresetEditor(existing = null, initialSkills = null) {
+  if (app.board.presets_error) { toast("Presets can't be changed right now", [app.board.presets_error], { bad: true }); return; }
   sheet(existing ? `Edit ${existing.name}` : "New preset", d => {
     const picked = new Set(existing ? existing.skills : initialSkills || []);
     const nameIn = el("input", { maxLength: 60, required: true, value: existing?.name || "", placeholder: "Frontend Sprint", "data-first": true });
@@ -148,8 +206,17 @@ export function openPresetEditor(existing = null, initialSkills = null) {
       if (bad.textContent) { nameIn.setAttribute("aria-describedby", "preset-err"); nameIn.focus(); return; }
       nameIn.removeAttribute("aria-describedby");
       try {
-        const res = await busy(d, "Saving...", () => api("preset-save", { id: existing?.id || null, name, note: noteIn.value.trim(), skills: [...picked], homes: existing?.homes || {} }));
-        app.board.presets = res.presets;
+        const res = await busy(d, "Saving...", async () => {
+          let base = existing?.rev || 1, homes = existing?.homes || {};
+          if (existing) {
+            if (refreshing.has(existing.id)) await refreshing.get(existing.id);
+            const own = ownRefreshed.get(existing.id), cur = presetBy(existing.id);
+            if (own && own.from === base && cur?.rev === own.to) { base = own.to; homes = cur.homes || homes; }
+          }
+          const payload = { id: existing?.id || null, name, note: noteIn.value.trim(), skills: [...picked], homes };
+          if (existing) payload.base = base;
+          return await writePreset("preset-save", payload);
+        });
         if (!existing) { app.preset = res.preset.id; app.view = "board"; app.query = ""; const q = $("#search"); if (q) q.value = ""; }
         d.close(); keep(); redraw();
         say(existing ? `Saved preset ${res.preset.name}.` : `Created preset ${res.preset.name}.`);
@@ -163,11 +230,18 @@ export function openPresetEditor(existing = null, initialSkills = null) {
 export function deletePreset(p) {
   sheet("Delete preset", d => {
     const bad = el("p.k-model", { role: "alert" });
-    d.body.append(el("p", {}, `Delete "${p.name}"?`), el("p.soft", {}, "This only deletes the preset list. None of your skills will be moved or deleted."), bad);
+    d.body.append(el("p", {}, `Delete "${p.name}"?`), el("p.soft", {}, "This only deletes the preset list (there is no Undo for deleting a preset). None of your skills will be moved or deleted."), bad);
     const go = async () => {
       try {
-        const res = await busy(d, "Deleting...", () => api("preset-delete", { id: p.id }));
-        app.board.presets = res.presets;
+        await busy(d, "Deleting...", async () => {
+          let base = p.rev || 1;
+          if (refreshing.has(p.id)) await refreshing.get(p.id);
+          const own = ownRefreshed.get(p.id), cur = presetBy(p.id);
+          if (own && own.from === base && cur?.rev === own.to) base = own.to;
+          const res = await writePreset("preset-delete", { id: p.id, base });
+          ownRefreshed.delete(p.id);
+          return res;
+        });
         if (app.preset === p.id) app.preset = null;
         d.close(); keep(); redraw(); say(`Deleted preset ${p.name}.`);
       } catch (e) { bad.textContent = e.message; }
@@ -177,6 +251,7 @@ export function deletePreset(p) {
 }
 
 export function pickPresetForSkills(names, at) {
+  if (app.board.presets_error) { toast("Presets can't be changed right now", [app.board.presets_error], { bad: true }); return; }
   const list = presets();
   if (!list.length) { openPresetEditor(null, names); return; }
   const m = $("#menu"), focus = document.activeElement;
@@ -197,7 +272,9 @@ export function pickPresetForSkills(names, at) {
 export function openPresetsSheet() {
   sheet("Presets", d => {
     const list = presets();
-    if (!list.length) {
+    if (app.board.presets_error) {
+      d.body.append(el(".note.warn", { role: "alert" }, el("p", {}, app.board.presets_error)));
+    } else if (!list.length) {
       d.body.append(el("p.soft", {}, "No presets yet. Group skills you often use together so you can move them into Daily in one click."));
     } else {
       for (const p of list) {
@@ -212,6 +289,6 @@ export function openPresetsSheet() {
             el("button.btn", { onclick: () => { d.close(); deletePreset(p); } }, "Delete"))));
       }
     }
-    d.foot.append(el("button.btn", { onclick: () => { d.close(); openPresetEditor(); } }, icon("plus"), "New preset"), el("button.btn.main", { onclick: () => d.close(), "data-first": true }, "Done"));
+    d.foot.append(el("button.btn", { disabled: !!app.board.presets_error, onclick: () => { d.close(); openPresetEditor(); } }, icon("plus"), "New preset"), el("button.btn.main", { onclick: () => d.close(), "data-first": true }, "Done"));
   }, { wide: true });
 }

@@ -124,30 +124,69 @@ class Using(Asking):
         self.ok("POST", "/api/choices", {"look": "columns", "theme": "dark"}); self.assertEqual({"look": "columns", "theme": "dark"}, self.ok("GET", "/api/board")["choices"])
         for bad in ({"look": "x"}, {"theme": 5}, {"other": "x"}, {"theme": ["dark"]}): self.assertIn(self.ask("POST", "/api/choices", bad)[0], (400, 409))
     def test_setup_status_and_presets(self):
-        b = self.ok("GET", "/api/board"); self.assertEqual("vault", b["setup"]); self.assertEqual([], b["presets"]); v0 = b["version"]
+        b = self.ok("GET", "/api/board"); self.assertEqual("vault", b["setup"]); self.assertEqual([], b["presets"]); self.assertIsNone(b["presets_error"]); v0 = b["version"]
         d = self.s.agents / "skill-toggle/store"; d.mkdir(); (d / "state.json").write_text("[]")
         self.assertEqual("before", self.ok("GET", "/api/board")["setup"]); (d / "state.json").unlink()
         # create a preset mixing a vault skill (favicon in web) and a daily skill (cro)
         r = self.ok("POST", "/api/preset-save", {"name": "Frontend Sprint", "note": "Web UI work", "skills": ["favicon", "cro", "favicon"]})
-        p = r["preset"]; self.assertEqual("frontend-sprint", p["id"]); self.assertEqual(["favicon", "cro"], p["skills"]); self.assertEqual({"favicon": "web"}, p["homes"])
+        p = r["preset"]; self.assertEqual("frontend-sprint", p["id"]); self.assertEqual(1, p["rev"]); self.assertEqual(["favicon", "cro"], p["skills"]); self.assertEqual({"favicon": "web"}, p["homes"])
         self.assertGreater(self.ok("GET", "/api/board")["version"], v0)
         # duplicate name refused
         code, out = self.ask("POST", "/api/preset-save", {"name": "frontend sprint", "skills": ["cro"]}); self.assertEqual(409, code); self.assertIn("already", out["error"])
-        # update keeps remembered home even if favicon were moved, and accepts new note/skills
-        r2 = self.ok("POST", "/api/preset-save", {"id": p["id"], "name": "Frontend Core", "note": "Updated", "skills": ["favicon", "humanizer"]})
-        self.assertEqual("Frontend Core", r2["preset"]["name"]); self.assertEqual({"favicon": "web", "humanizer": "web"}, r2["preset"]["homes"])
-        # unknown id on update or delete -> 409
-        self.assertEqual(409, self.ask("POST", "/api/preset-save", {"id": "missing", "name": "Other", "skills": ["cro"]})[0])
+        # stale base revision refused; matching base succeeds and increments rev
+        self.assertEqual(409, self.ask("POST", "/api/preset-save", {"id": p["id"], "base": 99, "name": "Stale", "skills": ["cro"]})[0])
+        self.assertEqual(400, self.ask("POST", "/api/preset-save", {"id": p["id"], "name": "No Base", "skills": ["cro"]})[0])
+        # moving favicon from web to marketing updates its remembered home on save
+        self.apply(move("favicon", "marketing"))
+        r2 = self.ok("POST", "/api/preset-save", {"id": p["id"], "base": 1, "name": "Frontend Core", "note": "Updated", "skills": ["favicon", "humanizer"]})
+        self.assertEqual("Frontend Core", r2["preset"]["name"]); self.assertEqual(2, r2["preset"]["rev"]); self.assertEqual({"favicon": "marketing", "humanizer": "web"}, r2["preset"]["homes"])
+        # moving favicon to daily keeps the remembered marketing home, and watch.version bumps on update
+        self.apply(move("favicon", "daily")); v2 = self.ok("GET", "/api/board")["version"]
+        r3 = self.ok("POST", "/api/preset-save", {"id": p["id"], "base": 2, "name": "Frontend Core", "note": "Updated", "skills": ["favicon", "humanizer"]})
+        self.assertEqual(3, r3["preset"]["rev"]); self.assertEqual("marketing", r3["preset"]["homes"]["favicon"])
+        self.assertGreater(self.ok("GET", "/api/board")["version"], v2)
+        # unknown id on update or delete -> 409; stale base on delete -> 409 without deleting
+        self.assertEqual(409, self.ask("POST", "/api/preset-save", {"id": "missing", "base": 1, "name": "Other", "skills": ["cro"]})[0])
         self.assertEqual(409, self.ask("POST", "/api/preset-delete", {"id": "missing"})[0])
-        # bad shapes and unsafe names -> 400
+        self.assertEqual(409, self.ask("POST", "/api/preset-delete", {"id": p["id"], "base": 1})[0])
+        self.assertEqual(1, len(self.ok("GET", "/api/board")["presets"]))
+        # bad shapes, unsafe names, and lone surrogates -> 400 (never 500); long valid skill names (<=240) and non-slug vault topics in homes allowed
         for bad in ({}, {"name": 5, "skills": []}, {"name": "", "skills": []}, {"name": "x" * 70, "skills": []}, {"name": "Ok", "note": "x" * 300, "skills": []},
-                    {"name": "Ok", "skills": "cro"}, {"name": "Ok", "skills": ["../evil"]}, {"name": "Ok", "skills": ["a\\b"]}, {"name": "Ok", "skills": ["cro"], "homes": {"cro": "../web"}},
-                    {"name": "Ok", "skills": ["cro"], "homes": {"cro": "daily"}}, {"name": "Ok", "skills": ["cro"], "homes": "bad"}):
+                    {"name": "Ok", "skills": "cro"}, {"name": "Ok", "skills": ["../evil"]}, {"name": "Ok", "skills": ["a\\b"]}, {"name": "Ok", "skills": ["x" * 245]},
+                    {"name": "Ok", "skills": ["\ud800"]}, {"name": "Bad\ud800", "skills": []}, {"name": "Ok", "note": "Bad\ud800", "skills": []},
+                    {"name": "Ok", "skills": ["cro"], "homes": {"cro": "../web"}}, {"name": "Ok", "skills": ["cro"], "homes": {"cro": "daily"}}, {"name": "Ok", "skills": ["cro"], "homes": "bad"}):
             self.assertIn(self.ask("POST", "/api/preset-save", bad)[0], (400, 409), bad)
+        long_skill = "a" * 160
+        lp = self.ok("POST", "/api/preset-save", {"name": "Long Skill Name", "skills": [long_skill], "homes": {long_skill: "Data_Science"}})["preset"]
+        self.assertEqual([long_skill], lp["skills"]); self.assertEqual({"a" * 160: "Data_Science"}, lp["homes"])
+        self.assertIsNone(self.ok("GET", "/api/board")["presets_error"])
+        self.ok("POST", "/api/preset-delete", {"id": lp["id"], "base": lp["rev"]})
         for bad in ({}, {"id": 5}, {"id": ""}): self.assertEqual(400, self.ask("POST", "/api/preset-delete", bad)[0], bad)
-        # delete works and persists
-        self.assertEqual([], self.ok("POST", "/api/preset-delete", {"id": p["id"]})["presets"])
-        self.assertEqual([], self.ok("GET", "/api/board")["presets"])
+        # delete with matching base works, bumps watch.version, and persists
+        v3 = self.ok("GET", "/api/board")["version"]
+        self.assertEqual([], self.ok("POST", "/api/preset-delete", {"id": p["id"], "base": 3})["presets"])
+        b_del = self.ok("GET", "/api/board"); self.assertEqual([], b_del["presets"]); self.assertGreater(b_del["version"], v3)
+        # concurrent preset saves all persist (save lock)
+        codes = []; ts = [threading.Thread(target=lambda i=i: codes.append(self.ask("POST", "/api/preset-save", {"name": f"Parallel {i}", "skills": ["cro"]})[0])) for i in range(12)]
+        [t.start() for t in ts]; [t.join() for t in ts]
+        self.assertEqual([200] * 12, codes); self.assertEqual(12, len(self.ok("GET", "/api/board")["presets"]))
+        # 100-preset limit enforced
+        seed = [{"id": f"p-{i}", "name": f"Preset {i}", "note": "", "skills": [], "homes": {}, "rev": 1} for i in range(100)]
+        (self.cfg.data / "presets.json").write_text(json.dumps({"presets": seed}), encoding="utf-8")
+        self.assertEqual(409, self.ask("POST", "/api/preset-save", {"name": "One Too Many", "skills": []})[0])
+        # damaged presets.json: board still loads with presets_error, and saves/deletes refuse without erasing the file
+        damaged = '{"presets": [{"id": "ok", "name": "Keep", "skills": [],}],}'
+        (self.cfg.data / "presets.json").write_text(damaged, encoding="utf-8")
+        b_bad = self.ok("GET", "/api/board"); self.assertEqual([], b_bad["presets"]); self.assertTrue(b_bad["presets_error"])
+        self.assertEqual(409, self.ask("POST", "/api/preset-save", {"name": "New", "skills": ["cro"]})[0])
+        self.assertEqual(409, self.ask("POST", "/api/preset-delete", {"id": "ok"})[0])
+        self.assertEqual(damaged, (self.cfg.data / "presets.json").read_text(encoding="utf-8"))
+        # partially invalid entry in presets.json is also refused rather than silently dropped
+        partial = json.dumps({"presets": [{"id": "ok", "name": "Keep", "skills": []}, {"id": "BAD ID!", "name": "Broken", "skills": []}]})
+        (self.cfg.data / "presets.json").write_text(partial, encoding="utf-8")
+        self.assertTrue(self.ok("GET", "/api/board")["presets_error"])
+        self.assertEqual(409, self.ask("POST", "/api/preset-save", {"name": "Another", "skills": []})[0])
+        self.assertEqual(partial, (self.cfg.data / "presets.json").read_text(encoding="utf-8"))
     def test_texts(self):
         t = {"target": {"skill": "cro"}, "file": "SKILL.md"}; o = self.ok("POST", "/api/text-open", t); self.assertIn("SKILL.md", self.ok("POST", "/api/text-files", t)["files"]); r = self.ok("POST", "/api/text-save", {**t, "text": o["text"] + "mine", "base": o["hash"]}); self.assertEqual([], self.ok("GET", "/api/tick?since=0&now=1")["news"], "our own save is no news")
         self.assertEqual(2, len(self.ok("POST", "/api/text-versions", t)["versions"])); self.ok("POST", "/api/text-back", {**t, "id": 1, "base": r["hash"]}); self.assertEqual(o["hash"], self.ok("POST", "/api/text-open", t)["hash"]); self.assertTrue(self.ok("POST", "/api/text-check", {**t, "text": "x"})["warnings"]); self.assertIn("cro", self.ok("GET", "/api/mentions")["names"])

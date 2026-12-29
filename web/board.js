@@ -45,6 +45,7 @@ export const card$ = name => $(`#content [data-name="${CSS.escape(name)}"]`);
 
 // ---- multi-select batch helpers
 let visibleOrder = [];
+export function clearSelection() { app.selected.clear(); app.lastSelected = null; }
 function toggleSelect(name, shift = false) {
   const adding = !app.selected.has(name);
   if (shift && app.lastSelected && visibleOrder.includes(app.lastSelected) && visibleOrder.includes(name)) {
@@ -57,8 +58,8 @@ function toggleSelect(name, shift = false) {
   redraw();
   say(app.selected.size ? `${many(app.selected.size, "skill")} selected.` : "Selection cleared.");
 }
-function batchMove(to) {
-  const names = [...app.selected];
+function batchMove(to, list = null) {
+  const names = list || [...app.selected];
   let moved = 0, locked = 0, same = 0;
   for (const name of names) {
     const s = app.by.get(name);
@@ -68,12 +69,12 @@ function batchMove(to) {
     put(to === "archive" ? { kind: "archive", skill: name } : { kind: "move", skill: name, to });
     moved++;
   }
-  app.selected.clear(); app.lastSelected = null; redraw();
+  clearSelection(); redraw();
   const dest = label(to);
   const lines = [];
   if (moved) lines.push("Nothing changed on disk yet. Open Review changes to apply.");
   if (same && !moved) lines.push(`Already in ${dest}.`);
-  if (locked) lines.push(`${many(locked, "locked skill")} was skipped.`);
+  if (locked) lines.push(`${many(locked, "locked skill")} ${locked === 1 ? "was" : "were"} skipped.`);
   const title = moved ? `${many(moved, "skill")} will move to ${dest}` : `No skills moved to ${dest}`;
   toast(title, lines, { sure: true }); say(title);
 }
@@ -84,7 +85,7 @@ function card(s, mode = "compact") {
   const waiting = change(s.name), isCards = mode === "cards", full = mode === "list", picked = app.selected.has(s.name);
   const c = el("div.card", { draggable: !s.locked }); c.dataset.name = s.name;
   c.classList.toggle("pending", !!waiting); c.classList.toggle("locked", !!s.locked); c.classList.toggle("open", app.open === s.name); c.classList.toggle("miss", !visible(s)); c.classList.toggle("selected", picked);
-  const name = el("button.name", { tabIndex: -1, onclick: e => { e.stopPropagation(); open(s.name); }, "aria-keyshortcuts": s.locked ? "X" : "M X" }, s.name);
+  const name = el("button.name", { tabIndex: -1, onclick: e => { e.stopPropagation(); open(s.name); }, "aria-keyshortcuts": (full || isCards) ? (s.locked ? "X" : "M X") : (s.locked ? null : "M") }, s.name);
   if (app.open === s.name) name.setAttribute("aria-current", "true");
   const marks = el("span.marks"); if (s.pack) marks.append(icon("pack", `A pack with ${many(s.inner.length, "skill")} inside`));
   for (const b of marksOf(s.name)) { const i = icon(b.kind, MARKS[b.kind]); i.classList.add("k-" + b.kind); marks.append(i); }
@@ -109,9 +110,12 @@ function card(s, mode = "compact") {
   if (!s.locked) {
     c.oncontextmenu = e => { e.preventDefault(); menu(s, c); };
     c.ondragstart = e => {
-      app.dragging = s; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", s.name); hideTip();
-      $("#drag")?.remove(); const ghost = el("div", {}, s.name); ghost.id = "drag"; document.body.append(ghost); e.dataTransfer.setDragImage(ghost, 14, 16);
-      requestAnimationFrame(() => { c.classList.add("lifted"); document.body.classList.add("dragging"); document.querySelectorAll(`[data-zone="${CSS.escape(placeOf(s))}"]`).forEach(z => z.classList.add("home")); });
+      const grouped = (full || isCards) && app.selected.has(s.name) && app.selected.size > 1;
+      const batch = grouped ? [...app.selected] : null;
+      app.dragging = batch ? { ...s, batch } : s;
+      e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", batch ? batch.join(", ") : s.name); hideTip();
+      $("#drag")?.remove(); const ghost = el("div", {}, batch ? many(batch.length, "skill") : s.name); ghost.id = "drag"; document.body.append(ghost); e.dataTransfer.setDragImage(ghost, 14, 16);
+      requestAnimationFrame(() => { c.classList.add("lifted"); document.body.classList.add("dragging"); if (!batch) document.querySelectorAll(`[data-zone="${CSS.escape(placeOf(s))}"]`).forEach(z => z.classList.add("home")); });
     };
     c.ondragend = endDrag;
   }
@@ -124,9 +128,10 @@ function endDrag() {
 }
 export function zone(e, place) {
   e.dataset.zone = place; e.classList.add("zone");
-  e.ondragover = v => { if (app.dragging && placeOf(app.dragging) !== place) { v.preventDefault(); e.classList.add("over"); } };
+  const canDrop = d => d && (d.batch ? d.batch.some(n => { const x = app.by.get(n); return x && !x.locked && placeOf(x) !== place; }) : placeOf(d) !== place);
+  e.ondragover = v => { if (canDrop(app.dragging)) { v.preventDefault(); e.classList.add("over"); } };
   e.ondragleave = v => { if (!e.contains(v.relatedTarget)) e.classList.remove("over"); };
-  e.ondrop = v => { v.preventDefault(); const s = app.dragging; endDrag(); if (s) move(s.name, place); };
+  e.ondrop = v => { v.preventDefault(); const s = app.dragging; endDrag(); if (s?.batch) batchMove(place, s.batch); else if (s) move(s.name, place); };
   return e;
 }
 
@@ -163,7 +168,7 @@ function keys(root) {
     if (!e.target.matches(".name") || e.ctrlKey || e.altKey || e.metaKey) return;
     const now = e.target, box = now.closest(".card"), r = box.getBoundingClientRect(), side = { ArrowLeft: -1, ArrowRight: 1 }[e.key], up = { ArrowUp: -1, ArrowDown: 1 }[e.key];
     if (e.key === "m" || e.key === "M") { const s = skills().find(s => s.name === box.dataset.name); e.preventDefault(); if (s.locked) say(`${s.name} is locked. ${s.locked}`); else menu(s, box); return; }
-    if (e.key === "x" || e.key === "X") { const s = skills().find(s => s.name === box.dataset.name); if (s && !s.copy) { e.preventDefault(); toggleSelect(s.name, e.shiftKey); } return; }
+    if (e.key === "x" || e.key === "X") { const look = app.board.choices.look; if (look === "list" || look === "cards") { const s = skills().find(s => s.name === box.dataset.name); if (s && !s.copy) { e.preventDefault(); toggleSelect(s.name, e.shiftKey); } } return; }
     if (e.key === "Home" || e.key === "End") { e.preventDefault(); all.at(e.key === "Home" ? 0 : -1).focus(); return; }
     if (!side && !up) return; e.preventDefault(); let best, far = Infinity;
     for (const n of all) {
@@ -203,7 +208,7 @@ function filterBar(scope) {
     if (id !== "all" && n === 0 && app.filter !== id) continue;
     bar.append(el("button.pill", {
       "aria-pressed": String(app.filter === id),
-      onclick: () => { app.filter = id; redraw(); }
+      onclick: () => { if (app.filter !== id) { app.filter = id; clearSelection(); redraw(); } }
     }, text, el("span.num", {}, n)));
   }
   return bar;
@@ -231,31 +236,38 @@ function batchBar(shownNames) {
   const allPicked = selectable.length > 0 && selectable.every(n => app.selected.has(n));
   return el(".batch-bar", { role: "region", "aria-label": "Selected skills" },
     el("strong.num", {}, `${many(app.selected.size, "skill")} selected`),
-    selectable.length > 0 && el("button.btn", { onclick: () => { if (allPicked) selectable.forEach(n => app.selected.delete(n)); else selectable.forEach(n => app.selected.add(n)); redraw(); } }, allPicked ? "Unselect shown" : `Select all (${selectable.length})`),
+    selectable.length > 0 && el("button.btn", { "data-batch": "all", onclick: () => { if (allPicked) selectable.forEach(n => app.selected.delete(n)); else selectable.forEach(n => app.selected.add(n)); redraw(); } }, allPicked ? "Unselect shown" : `Select all (${selectable.length})`),
     el("button.btn.main", { onclick: e => pickPlace(e.currentTarget, `Move ${many(app.selected.size, "skill")} to`, null, batchMove) }, "Move to…"),
     el("button.btn", { onclick: () => batchMove("archive") }, "Archive"),
     el("button.btn", { onclick: e => pickPresetForSkills([...app.selected], e.currentTarget) }, "Add to preset…"),
-    el("button.btn", { onclick: () => { app.selected.clear(); app.lastSelected = null; redraw(); say("Selection cleared."); } }, "Clear"));
+    el("button.btn", { "data-batch": "clear", onclick: () => { clearSelection(); redraw(); say("Selection cleared."); } }, "Clear"));
 }
 
 // ---- the looks
 const inside = p => skills().filter(s => placeOf(s) === p);
 const waitingFirst = list => list.sort((a, b) => !!change(b.name) - !!change(a.name));
 const heading = (p, n) => el("h2", {}, dot(p.id), p.label, el("span.num", {}, n), topics().some(t => t.name === p.id) || p.id === "daily" || p.id === "archive" ? "" : el("button.bare.pen", { "aria-label": `Edit the ${p.label} index`, title: "Edit the index", onclick: () => openText({ topic: p.id }) }, icon("edit")));
-export function goArchive() { app.view = "archive"; app.preset = null; app.query = $("#search").value = ""; keep(); redraw(); $("#title").focus(); }
+export function goArchive() { app.view = "archive"; app.preset = null; clearSelection(); app.query = $("#search").value = ""; keep(); redraw(); $("#title").focus(); }
 const dropArea = root => root.append(el(".drop", {}, icon("archive"), el("h2", {}, "Archive"), el("p", {}, "Drop a skill here to retire it. Nothing is deleted."), el("button.btn", { onclick: goArchive }, "Old copies")), ...inside("archive").filter(s => !s.copy).map(s => card(s)));
+
+function syncSelected(shownNames) {
+  if (!app.selected.size) return;
+  const shown = new Set(shownNames);
+  for (const n of [...app.selected]) if (!shown.has(n)) app.selected.delete(n);
+  if (!app.selected.size) app.lastSelected = null;
+}
 
 function listOrCards(root, mode) {
   const isCards = mode === "cards";
-  if (isCards && !extra.usage) load("usage");
-  root.className = "board-wrap" + (app.selected.size ? " selecting" : "");
   const title = $("#title"), activePreset = !app.query && app.preset ? presetBy(app.preset) : null;
   if (app.query) {
     const scope = skills().filter(matches), found = scope.filter(fitsFilter);
     title.replaceChildren("Found ", el("span.num", {}, found.length));
-    const fb = filterBar(scope); if (fb) root.append(fb);
     const best = (a, b) => rank(a.name) - rank(b.name), groups = places().map(p => [p, found.filter(s => placeOf(s) === p.id).sort(best)]).filter(([, g]) => g.length).sort(([, a], [, b]) => best(a[0], b[0]));
     visibleOrder = groups.flatMap(([, g]) => g.map(s => s.name));
+    syncSelected(visibleOrder);
+    root.className = "board-wrap" + (app.selected.size ? " selecting" : "");
+    const fb = filterBar(scope); if (fb) root.append(fb);
     if (isCards) {
       for (const [p, g] of groups) root.append(el("h3.group", {}, p.label), el(".cards", {}, g.map(s => card(s, "cards"))));
     } else {
@@ -272,6 +284,8 @@ function listOrCards(root, mode) {
     const scope = activePreset.skills.map(n => app.by.get(n)).filter(Boolean);
     const shown = waitingFirst([...scope.filter(fitsFilter)]);
     visibleOrder = shown.map(s => s.name);
+    syncSelected(visibleOrder);
+    root.className = "board-wrap" + (app.selected.size ? " selecting" : "");
     title.replaceChildren(activePreset.name + " ", el("span.num", {}, scope.length));
     root.append(presetBar(activePreset));
     const fb = filterBar(scope); if (fb) root.append(fb);
@@ -284,6 +298,8 @@ function listOrCards(root, mode) {
 
   const scope = inside(app.here), shown = waitingFirst([...scope.filter(fitsFilter)]);
   visibleOrder = shown.map(s => s.name);
+  syncSelected(visibleOrder);
+  root.className = "board-wrap" + (app.selected.size ? " selecting" : "");
   title.replaceChildren(label(app.here) + " ", el("span.num", {}, app.filter === "all" ? scope.length : `${shown.length} of ${scope.length}`));
   if (app.here !== "daily" && !topics().some(t => t.name === app.here)) $("#tools").append(el("button.btn", { onclick: () => openText({ topic: app.here }) }, "Edit the index"));
   const fb = filterBar(scope); if (fb) root.append(fb);
@@ -326,6 +342,7 @@ views.board = {
   places: () => app.board.choices.look === "list" || app.board.choices.look === "cards",
   side: () => app.board.choices.look === "list" || app.board.choices.look === "cards",
   draw(root) {
+    if (!extra.usage) load("usage");
     const look = app.board.choices.look;
     if (look === "list" || look === "cards") listOrCards(root, look);
     else if (look === "columns") columns(root);

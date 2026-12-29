@@ -15,7 +15,7 @@ Runs locally on your PC (`127.0.0.1` only). Only **Check now** and **Install** i
 
 ## Early version and requirements
 
-Abside started as a personal local tool and is published early so you can inspect the code and workflow. It is not yet plug-and-play on a fresh machine, and parts of the window still show its earlier name ("Skill Manager").
+Abside started as a personal local tool and is published early so you can inspect the code and workflow. It is not yet plug-and-play on a fresh machine.
 
 To run Abside today, your PC needs:
 
@@ -58,7 +58,15 @@ Each view in the left rail focuses on one job:
 | Updates | Review diffs and install new versions, one skill at a time |
 | Health | Spot broken links, missing index lines, duplicates, or outdated paths |
 
-Keyboard shortcuts: `/` searches, arrow keys move selection, `Enter` opens a skill, `M` opens the move menu, `X` selects for batch moves, `Esc` closes panels, and `Ctrl+S` saves text.
+Keyboard shortcuts: `/` searches, arrow keys move selection, `Enter` opens a skill, `M` opens the move menu, `X` selects in List and Cards for batch moves, `Esc` closes panels, and `Ctrl+S` saves text.
+
+### Presets
+
+Presets are named bundles of skills stored in `data/presets.json`. Open a preset from the left sidebar (or from **Presets** in Columns and Map):
+
+- **Move missing to Daily**: stages pending moves to bring any vault skills in that preset into Daily (pending Archives stay untouched and locked skills are skipped). Nothing changes on disk until you confirm **Apply** in Review.
+- **Return to vault**: stages pending moves to send preset skills back to their last vault topic before activation. Skills that started in Daily stay in Daily.
+- **Delete**: removes only the preset list. No skills are moved or deleted. Deleting a preset has no **Undo**.
 
 ## What changes your files
 

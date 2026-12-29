@@ -80,19 +80,24 @@ function mentions() { if (linksAt === app.board.version) return; const v = links
 function history() { if (doc.target.copy) return; const d = doc; ask("text-versions").then(r => { d.versions = r.versions; if (doc === d) sides(); }, () => { d.versions = []; if (doc === d) sides(); }); }
 
 // ---- saving
+let saveSeq = 0;
 async function save() {
   const d = doc; if (!d || d.saving || d.readonly || d.locked) return false; if (!d.dirty) { say("Nothing to save."); return true; }
-  d.saving = true; state(); let ok = false;
+  const run = ++saveSeq; d.saving = run; state(); let ok = false;
   try {
     const text = words(), { warnings } = await ask("text-check", { text }), fresh = warnings.filter(w => !d.warned.has(w)), first = d.first;
     if (fresh.length || first) {
-      const a = await question(fresh.length ? "Save it like this?" : `Your first change to ${d.target.skill}`, [...fresh.map(problem), first && el("p", {}, "From now on, updates of this skill are marked Look first. The app sees that you changed the text, and an update could replace your words. Every older text is kept, and you can go back to any of them.")].filter(Boolean), [["no", "Keep editing"], ["yes", fresh.length ? "Save anyway" : "Save"]]);
+      const a = await new Promise(done => { let out = null; sheet(fresh.length ? "Save it like this?" : `Your first change to ${d.target.skill}`, dlg => {
+        dlg.body.append(...[...fresh.map(problem), first && el("p", {}, "From now on, updates of this skill are marked Look first. The app sees that you changed the text, and an update could replace your words. Every older text is kept, and you can go back to any of them.")].filter(Boolean));
+        dlg.foot.append(...[["no", "Keep editing"], ["yes", fresh.length ? "Save anyway" : "Save"]].map(([id, t], i) => el("button.btn" + (i ? ".main" : ""), { "data-first": id === "no" ? "" : null, onclick: () => { out = id; dlg.close(); } }, t)));
+        dlg.done = () => { if (out !== "yes" && d.saving === run) { d.saving = 0; state(); } done(out); };
+      }); });
       if (a !== "yes" || doc !== d) return false; fresh.forEach(w => d.warned.add(w));
     }
-    const mine = words(), r = await ask("text-save", { text: mine, base: d.base }); if (r.conflict) return ok = await conflict(r, mine);
+    const mine = words(), r = await ask("text-save", { text: mine, base: d.base }); if (r.conflict) return ok = await conflict(r, mine, d, run);
     done(r, mine); toast(`${nameOf(d.target)} was saved`, [], { sure: true }); return ok = true;
   } catch (e) { toast("Not saved", [e.message], { bad: true }); return false; }
-  finally { d.saving = false; if (doc === d) { state(); if (ok) history(); } }
+  finally { if (d.saving === run) d.saving = 0; if (doc === d) { state(); if (ok) history(); } }
 }
 function done(r, text) { doc.base = r.hash; doc.saved = text; doc.first = false; doc.gone = null; doc.dirty = words() !== text; remember(); state(); dispatchEvent(new Event("reload")); }
 /** Two texts next to each other, only around the places where they differ. */
@@ -100,10 +105,10 @@ export function beside(diff, left, right) {
   const box = el(".beside", {}, el("strong", {}, left), el("strong", {}, right)); let a = [], b = []; const flush = () => { while (a.length || b.length) { const x = a.shift(), y = b.shift(); box.append(el("div" + (x == null ? ".empty" : ".m"), {}, x ?? ""), el("div" + (y == null ? ".empty" : ".p"), {}, y ?? "")); } };
   for (const l of diff.split("\n").slice(2)) { const t = l.slice(1); if (l[0] === "-") a.push(t); else if (l[0] === "+") b.push(t); else { flush(); if (l[0] === "@") box.append(el(".h", {}, `Line ${/\+(\d+)/.exec(l)?.[1] || ""}`)); else box.append(el("div", {}, t), el("div", {}, t)); } } flush(); return box;
 }
-async function conflict(r, mine) {
-  const a = await new Promise(ok => { let out = null; sheet("This file changed on disk", d => { d.body.append(el("p", {}, "Something else changed it while you were editing, so nothing was saved yet. Here are the places where the two texts are different."), beside(r.diff, "On disk now", "Your text")); d.foot.append(...[["edit", "Keep editing"], ["disk", "Use the one on disk"], ["mine", "Save mine"]].map(([id, t]) => el("button.btn" + (id === "mine" ? ".main" : ""), { "data-first": id === "edit" ? "" : null, onclick: () => { out = id; d.close(); } }, t))); d.done = () => ok(out); }, { wide: true }); });
+async function conflict(r, mine, d, run) {
+  const a = await new Promise(ok => { let out = null; sheet("This file changed on disk", dlg => { dlg.body.append(el("p", {}, "Something else changed it while you were editing, so nothing was saved yet. Here are the places where the two texts are different."), beside(r.diff, "On disk now", "Your text")); dlg.foot.append(...[["edit", "Keep editing"], ["disk", "Use the one on disk"], ["mine", "Save mine"]].map(([id, t]) => el("button.btn" + (id === "mine" ? ".main" : ""), { "data-first": id === "edit" ? "" : null, onclick: () => { out = id; dlg.close(); } }, t))); dlg.done = () => { if (out !== "mine" && d && d.saving === run) { d.saving = 0; state(); } ok(out); }; }, { wide: true }); });
   if (a === "disk") { doc.base = r.hash; doc.saved = r.text; replace(doc.view, r.text); doc.dirty = false; doc.gone = null; remember(); state(); sides(); toast("This is the text from the disk now", ["Ctrl+Z brings yours back."], { sure: true }); return false; }   // he stays on the page, or there is no way back
-  if (a !== "mine") return false; const again = await ask("text-save", { text: mine, base: r.hash }); if (again.conflict) return conflict(again, mine);
+  if (a !== "mine") return false; const again = await ask("text-save", { text: mine, base: r.hash }); if (again.conflict) return conflict(again, mine, d, run);
   done(again, mine); toast(`${nameOf(doc.target)} was saved`, ["The text that was on disk is in Earlier versions."], { sure: true }); return true;
 }
 async function unlock() {
