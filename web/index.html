@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Skill Manager</title>
+<link rel="icon" href="/app.ico"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/editor.css"><link rel="stylesheet" href="/views.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to the skills</a>
+<nav id="rail" aria-label="Views"></nav>
+<section id="places" aria-label="Places"></section>
+<main>
+  <div id="banners">
+    <p id="practice" hidden>Practice copy. Nothing you do here touches your real skills.</p>
+    <p id="old-setup" hidden role="status"></p>
+  </div>
+  <header>
+    <h1 id="title" tabindex="-1">Skills</h1>
+    <div id="tools"></div>
+    <label class="search"><span class="sr">Search all skills</span><input id="search" type="search" placeholder="Search all skills" autocomplete="off" spellcheck="false" aria-keyshortcuts="/"></label>
+  </header>
+  <div id="content" tabindex="-1"><p class="empty">Reading your skills...</p></div>
+</main>
+<aside id="reader" aria-label="Skill details"></aside>
+<section id="tray" aria-label="Pending changes"></section>
+<div id="toasts" role="region" aria-label="Notifications"></div>
+<div id="tip" role="tooltip" hidden></div>
+<div id="menu" popover="auto" role="menu"></div>
+<p id="live" class="sr" role="status"></p>
+</body>
+</html>

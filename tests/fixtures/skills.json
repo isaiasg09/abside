@@ -1,0 +1,114 @@
+{
+ "ask-sonner": {
+  "place": "daily",
+  "head": "---\nname: ask-sonner\ndescription: Configure toast notifications, positions, and dismiss timers in web interfaces.\n---\n"
+ },
+ "blender-core": {
+  "place": "3d",
+  "head": "---\nname: blender-core\ndescription: Check local 3D scene tools and plan multi-step asset work.\n---\n"
+ },
+ "claude-animation-skills": {
+  "place": "video",
+  "head": "---\nname: claude-animation-skills\ndescription: Template library for short animated explainer scenes.\n---\n"
+ },
+ "claude-seo": {
+  "place": "marketing",
+  "head": "---\nname: claude-seo\ndescription: Technical and on-page search checks packaged as a multi-skill suite.\n---\n"
+ },
+ "copy-editing": {
+  "place": "marketing",
+  "head": "---\nname: copy-editing\ndescription: Tighten existing drafts for clarity, structure, and flow.\n---\n"
+ },
+ "copywriting": {
+  "place": "daily",
+  "head": "---\nname: copywriting\ndescription: Draft clear landing page and product copy from a brief.\n---\n"
+ },
+ "cro": {
+  "place": "daily",
+  "head": "---\nname: cro\ndescription: Review forms and landing pages to improve conversion flow.\n---\n"
+ },
+ "ed-cortes": {
+  "place": "daily",
+  "head": "---\nname: ed-cortes\ndescription: First-pass cut list and timeline markers for recorded clips.\n---\n"
+ },
+ "editar": {
+  "place": "daily",
+  "head": "---\nname: editar\ndescription: Entry point for local video editing workflows.\n---\n"
+ },
+ "exploded-view": {
+  "place": "web",
+  "head": "---\nname: exploded-view\ndescription: Build an interactive layered product diagram in the browser.\n---\n"
+ },
+ "favicon": {
+  "place": "web",
+  "head": "---\nname: favicon\ndescription: Generate site icons and web manifest sizes from one source image.\n---\n"
+ },
+ "frontend-design": {
+  "place": "web",
+  "head": "---\nname: frontend-design\ndescription: Visual layout and styling direction for custom web pages.\n---\n"
+ },
+ "genjutsu": {
+  "place": "web",
+  "head": "---\nname: genjutsu\ndescription: Motion-focused creative direction and interactive web layouts.\n---\n"
+ },
+ "gsap-core": {
+  "place": "web",
+  "head": "---\nname: gsap-core\ndescription: Timeline and tween animation primitives for web pages.\n---\n"
+ },
+ "gsap-react": {
+  "place": "web",
+  "head": "---\nname: gsap-react\ndescription: Bind animation timelines safely to React component lifecycles.\n---\n"
+ },
+ "humanizer": {
+  "place": "web",
+  "head": "---\nname: humanizer\ndescription: Edit drafts to remove stiff phrasing and repetitive patterns.\n---\n"
+ },
+ "image-generator": {
+  "place": "web",
+  "head": "---\nname: image-generator\ndescription: Generate and edit placeholder artwork for web layouts.\n---\n"
+ },
+ "impeccable": {
+  "place": "daily",
+  "head": "---\nname: impeccable\ndescription: Design and refine web interfaces, spacing, and visual hierarchy.\n---\n"
+ },
+ "lgpd": {
+  "place": "saas",
+  "head": "---\nname: lgpd\ndescription: Review data collection notices, retention rules, and consent flows.\n---\n"
+ },
+ "motion": {
+  "place": "web",
+  "head": "---\nname: motion\ndescription: Animate interface transitions and micro-interactions.\n---\n"
+ },
+ "rea-video": {
+  "place": "video",
+  "head": "---\nname: rea-video\ndescription: Break down a reference video clip by timing and scene cuts.\n---\n"
+ },
+ "remocn-pack": {
+  "place": "video",
+  "head": null
+ },
+ "seo-audit": {
+  "place": "marketing",
+  "head": "---\nname: seo-audit\ndescription: Run a baseline checklist for page titles, links, and crawl health.\n---\n"
+ },
+ "stripe-best-practices": {
+  "place": "saas",
+  "head": "---\nname: stripe-best-practices\ndescription: Implement checkout sessions, billing webhooks, and retries.\n---\n"
+ },
+ "tailwind-patterns": {
+  "place": "daily",
+  "head": "---\nname: tailwind-patterns\ndescription: Set up theme tokens, dark mode, and layout utilities in CSS.\n---\n"
+ },
+ "threejs": {
+  "place": "3d",
+  "head": "---\nname: threejs\ndescription: Overview map for choosing the right 3D scene helper.\n---\n"
+ },
+ "threejs-postprocessing": {
+  "place": "3d",
+  "head": "---\nname: threejs-postprocessing\ndescription: Add bloom, depth, and screen-space passes to a 3D scene.\n---\n"
+ },
+ "threejs-shaders": {
+  "place": "3d",
+  "head": "---\nname: threejs-shaders\ndescription: Write custom vertex and fragment shaders for 3D materials.\n---\n"
+ }
+}

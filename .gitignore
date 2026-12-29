@@ -1,0 +1,8 @@
+data/
+__pycache__/
+*.pyc
+.playwright-cli/
+test-results/
+*.lnk
+settings.local.json
+RECOVERY-LOCAL.md

@@ -1,0 +1,7 @@
+{
+  "web": { "label": "Web", "index": "web-index.md" },
+  "3d": { "label": "3D and games", "index": "3d/INDEX.md" },
+  "marketing": { "label": "Marketing", "index": "marketing-index.md" },
+  "saas": { "label": "SaaS", "index": "saas-index.md" },
+  "video": { "label": "Video", "index": "video-index.md" }
+}

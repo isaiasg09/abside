@@ -1,0 +1,33 @@
+{
+  "home": "~",
+  "skills": "~\\.agents\\skills",
+  "vault": "~\\.agents\\skill-vault",
+  "archive": "~\\.agents\\skill-archive",
+  "scripts": "~\\.agents\\skill-updates",
+  "toggle": "~\\.agents\\skill-toggle\\toggle.py",
+  "skill_lock": "~\\.agents\\.skill-lock.json",
+  "backups": "YOUR_BACKUP_FOLDER",
+  "projects": "YOUR_PROJECTS_FOLDER",
+  "data": "data",
+  "links": [
+    { "agent": "Claude Code", "folder": "~\\.claude\\skills" },
+    { "agent": "Antigravity", "folder": "~\\.gemini\\config\\skills" }
+  ],
+  "histories": {
+    "Claude Code": ["~\\.claude\\projects"],
+    "Antigravity": ["~\\.gemini\\antigravity*\\conversations"],
+    "OpenCode": ["~\\.local\\share\\opencode\\opencode.db"]
+  },
+  "routers": [
+    { "agent": "Claude Code", "file": "~\\.claude\\rules\\skill-folders.md" },
+    { "agent": "Antigravity", "file": "~\\.gemini\\GEMINI.md", "start": "<!-- skill-folders:start -->", "end": "<!-- skill-folders:end -->" },
+    { "agent": "OpenCode", "file": "~\\.config\\opencode\\AGENTS.md", "start": "<!-- skill-folders:start -->", "end": "<!-- skill-folders:end -->" }
+  ],
+  "locked": {
+    "names": [],
+    "starts_with": [],
+    "reason": "This skill is locked in settings. You can read it here, but the app won't move, archive or update it."
+  },
+  "ignore": ["synced", ".*", "LICENSE*", "INDEX.md", "*-index.md"],
+  "never_restore": []
+}
