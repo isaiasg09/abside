@@ -54,7 +54,7 @@ class App:
     def choices(self):
         try: saved = json.loads(disk.read(self.cfg.data / "choices.json") or b"{}")
         except ValueError: saved = {}
-        return {k: saved.get(k) if saved.get(k) in ok else ok[0] for k, ok in CHOICES.items()}
+        return {**{k: saved.get(k) if saved.get(k) in ok else ok[0] for k, ok in CHOICES.items()}, "welcome": saved.get("welcome") is True}
 
     def _read_presets(self):
         pfile = self.cfg.data / "presets.json"
@@ -162,7 +162,7 @@ class App:
     def back_text(self, b): t, f, n, base = b.get("target"), b.get("file"), want(b, "id", int), want(b, "base", str); return self._do(lambda: self.texts.back(t, f, n, base), lambda: self.texts.own(t, f))
 
     def choose(self, b):
-        if not b or any(k not in CHOICES or v not in CHOICES[k] for k, v in b.items()): raise Bad("choices")
+        if not b or any(type(v) is not bool if k == "welcome" else k not in CHOICES or v not in CHOICES[k] for k, v in b.items()): raise Bad("choices")
         with self.jobs_lock: disk.write(self.cfg.data / "choices.json", json.dumps(self.choices() | b).encode())  # two choices at once: both stay
         return {}
 
