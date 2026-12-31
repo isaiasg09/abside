@@ -1,5 +1,5 @@
 // Opens a copy of the app in a real Edge, for the browser tests. Needs playwright-cli (its Playwright is used) and Edge.
-import { spawn, execSync } from "node:child_process"; import { createRequire } from "node:module"; import { readFileSync, mkdirSync, writeFileSync } from "node:fs"; import path from "node:path"; import { fileURLToPath } from "node:url";
+import { spawn, execSync } from "node:child_process"; import { createRequire } from "node:module"; import { existsSync, readFileSync, mkdirSync, writeFileSync } from "node:fs"; import path from "node:path"; import { fileURLToPath } from "node:url";
 const cli = path.join(execSync("npm root -g").toString().trim(), "@playwright/cli/package.json"), { chromium } = createRequire(cli)("playwright-core"), here = path.dirname(fileURLToPath(import.meta.url)), root = path.join(here, "../..");
 export const SHOTS = process.env.SHOTS || path.join(process.env.TEMP, "skill-manager-shots"); mkdirSync(SHOTS, { recursive: true });
 export const python = code => execSync("python -", { cwd: root, input: `import sys; sys.path.insert(0, '.')\n${code}`, env: { ...process.env, PYTHONUTF8: "1" } }).toString().trim();
@@ -12,7 +12,12 @@ export const remove = name => python(`from tests.sandbox import Sandbox, ROOT; S
 export const results = []; export const check = (what, ok, more = "") => { results.push(ok); console.log(`${ok ? "ok  " : "FAIL"} ${what}${ok ? "" : ` ${more}`}`); };
 /** Starts the app on a fresh copy, runs work(page tools), closes everything and says how it went. */
 export async function test(name, work, before = () => 0) {
-  const own = `${name}-${process.pid}`, settings = fresh(own); before(settings); const app = await start(settings), home = path.join(path.dirname(settings), "home/.agents"), opened = [];
+  const own = `${name}-${process.pid}`, settings = fresh(own); before(settings);
+  if (name !== "onboarding") {
+    const file = path.join(path.dirname(settings), "data/choices.json"), choices = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
+    writeFileSync(file, JSON.stringify({ ...choices, welcome: true }));
+  }
+  const app = await start(settings), home = path.join(path.dirname(settings), "home/.agents"), opened = [];
   const at = async o => { const w = await open(app.url, o); w.page.setDefaultTimeout(25000); opened.push(w); return w; };
   try { await work({ at, home, settings, app }); for (const w of opened) { const bad = w.errors.filter(e => !w.expected?.test(e)); check("no console errors", !bad.length, bad.join("\n")); check("nothing asked from another address", !w.away.length, w.away.join(" ")); } }
   catch (e) { check("the whole test ran", false, String(e.stack).slice(0, 900)); await opened.at(-1)?.shot(`fail-${name}`); }

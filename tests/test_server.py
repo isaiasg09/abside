@@ -120,9 +120,16 @@ class Using(Asking):
         self.assertIn("A pack", self.ok("POST", "/api/skill", {"skill": "remocn-pack"})["text"]); disk.make_junction(d / "inside", self.s.backups); self.assertEqual(409, self.ask("POST", "/api/skill", {"skill": "cro"})[0])
     def test_archive_list_and_choices(self):
         code = self.old_copy(); self.assertEqual([code], [c["code"] for c in self.ok("GET", "/api/archive")["copies"] if c["skill"] == "old-skill"]); self.assertNotIn(json.dumps(str(self.s.archive))[1:-1], json.dumps(self.ok("GET", "/api/archive")))
-        self.ok("POST", "/api/choices", {"look": "cards", "theme": "dark"}); self.assertEqual({"look": "cards", "theme": "dark"}, self.ok("GET", "/api/board")["choices"])
-        self.ok("POST", "/api/choices", {"look": "columns", "theme": "dark"}); self.assertEqual({"look": "columns", "theme": "dark"}, self.ok("GET", "/api/board")["choices"])
+        self.ok("POST", "/api/choices", {"look": "cards", "theme": "dark"}); self.assertEqual({"look": "cards", "theme": "dark", "welcome": False}, self.ok("GET", "/api/board")["choices"])
+        self.ok("POST", "/api/choices", {"look": "columns", "theme": "dark"}); self.assertEqual({"look": "columns", "theme": "dark", "welcome": False}, self.ok("GET", "/api/board")["choices"])
         for bad in ({"look": "x"}, {"theme": 5}, {"other": "x"}, {"theme": ["dark"]}): self.assertIn(self.ask("POST", "/api/choices", bad)[0], (400, 409))
+
+    def test_welcome_guide_status_defaults_persists_and_rejects_non_booleans(self):
+        self.assertIs(self.ok("GET", "/api/board")["choices"]["welcome"], False)
+        self.ok("POST", "/api/choices", {"look": "cards", "welcome": True})
+        self.assertEqual({"look": "cards", "theme": "system", "welcome": True}, App(self.cfg).choices())
+        for bad in ({"welcome": 1}, {"welcome": "true"}, {"welcome": None}):
+            self.assertIn(self.ask("POST", "/api/choices", bad)[0], (400, 409))
     def test_setup_status_and_presets(self):
         b = self.ok("GET", "/api/board"); self.assertEqual("vault", b["setup"]); self.assertEqual([], b["presets"]); self.assertIsNone(b["presets_error"]); v0 = b["version"]
         d = self.s.agents / "skill-toggle/store"; d.mkdir(); (d / "state.json").write_text("[]")

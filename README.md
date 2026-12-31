@@ -43,6 +43,8 @@ AI coding agents pick better skills from a short active list than from hundreds 
 
 When you move a skill in Abside, the app updates the skill folder, the Windows directory junctions for each agent, the Markdown topic indexes, and the archive log together. Abside runs locally on `127.0.0.1` only. Only **Check now** and **Install** in Updates connect to the internet.
 
+A four-step **Welcome guide** appears the first time you open Abside. It explains the Daily, topic, and Archive model, and how to add a topic safely. Replay it from **Settings**; its optional **Create a topic** action opens the existing dialog, where the topic remains pending until you review and apply it.
+
 <table>
   <tr>
     <td width="50%" valign="top">

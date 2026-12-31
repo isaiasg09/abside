@@ -79,12 +79,13 @@ function draw() {
 addEventListener("redraw", () => { if (!queued) { queued = true; queueMicrotask(draw); } });
 
 // ---- the board, and what changed outside the app
-let loading = null; const chosen = {};   // his choices in this window: a board that was asked before them must not bring the old ones back
+let loading = null, welcomeOpened = false; const chosen = {};   // his choices in this window: a board that was asked before them must not bring the old ones back
 async function load() {
   if (loading) return loading.again = true; loading = {};
   try { do { loading.again = false; const pw = app.presetWrites; const b = await api("board"); if (app.presetWrites !== pw) { loading.again = true; continue; } Object.assign(b.choices, chosen); app.board = b; app.by = new Map(b.skills.map(s => [s.name, s])); app.lost = false; } while (loading.again); }
   catch (e) { lost(e); return; } finally { loading = null; }
   document.documentElement.dataset.theme = app.board.choices.theme; forgetCopies(); clean(); redraw(); oldPaths();
+  if (!welcomeOpened && !app.board.choices.welcome) { welcomeOpened = true; welcomeGuide(); }
 }
 /** Changes that no longer make sense leave the list, and he is told. */
 function clean() {
@@ -116,10 +117,58 @@ setInterval(() => { if (!document.hidden) tick(); }, 5000); addEventListener("fo
 
 // ---- settings
 async function choose(k, v) { app.board.choices[k] = chosen[k] = v; if (k === "look" && v !== "list" && v !== "cards") clearSelection(); document.documentElement.dataset.theme = app.board.choices.theme; redraw(); try { await api("choices", { [k]: v }); } catch (e) { toast("Your choice wasn't saved", [e.message], { bad: true }); } }
+function welcomeGuide() {
+  const steps = [
+    { title: "Welcome to Abside", content: () => [
+      el("p", {}, "Abside helps you see, organize, and update your AI agent skills from one place."),
+      el("p", {}, "This short guide introduces Daily, topic vaults, and Archive, then shows how to create a topic without changing files unexpectedly.")
+    ] },
+    { title: "Give each skill one home", content: () => [
+      el("p", {}, "Keep the skills you reach for often in Daily. Put specialized skills in topic vaults so agents can find them when the work calls for them. Archive skills you have retired; archive keeps them instead of deleting them."),
+      el("p", {}, "This is one way to organize a library. Shape the topics around the work you and your agents actually do.")
+    ] },
+    { title: "Add a topic when you need one", content: () => [
+      el("p", {}, "Choose New topic to name a group of skills and say when agents should use it."),
+      el("p", {}, "A new topic waits in your pending changes. Review the proposed changes first; nothing is applied until you choose Apply.")
+    ] },
+    { title: "Make the vault your own", content: () => [
+      el("p", {}, "Start with a few useful topics, then adjust them as your work changes. Keep one active home for each skill; avoid parallel copies that are hard to maintain."),
+      el("p", {}, "For a deeper reorganization, the optional skill-vault-organizer workflow helps review what you use, spot overlaps, get another opinion, and plan a backup before moving skills.")
+    ] }
+  ];
+  let current = 0, status;
+  const d = sheet("Welcome guide", dialog => {
+    dialog.classList.add("welcome-guide");
+    const finish = async createTopic => {
+      if (dialog.busy) return;
+      dialog.busy = true; status.textContent = "Saving your choice...";
+      const buttons = [...dialog.foot.querySelectorAll("button")]; buttons.forEach(b => b.disabled = true);
+      try {
+        await api("choices", { welcome: true }); app.board.choices.welcome = chosen.welcome = true; dialog.close();
+        if (createTopic) newTopic();
+      } catch (e) {
+        status.setAttribute("role", "alert"); status.textContent = `The welcome guide wasn't saved. ${e.message} Try again.`;
+      } finally { dialog.busy = false; buttons.forEach(b => b.disabled = false); }
+    };
+    const render = () => {
+      const step = steps[current]; status = el("p.guide-status", { role: "status", "aria-live": "polite" });
+      dialog.body.replaceChildren(el("p.guide-progress", { role: "status", "aria-live": "polite" }, `Step ${current + 1} of ${steps.length}`), el("h3.guide-title", {}, step.title), ...step.content(), status);
+      const back = el("button.btn", { disabled: current === 0, onclick: () => { current--; render(); } }, "Back");
+      const skip = el("button.btn", { onclick: () => finish(false) }, "Skip");
+      const actions = [back, skip];
+      if (current < steps.length - 1) actions.push(el("button.btn.main", { "data-first": "", onclick: () => { current++; render(); } }, "Next"));
+      else actions.push(el("button.btn", { onclick: () => finish(true) }, "Create a topic"), el("button.btn.main", { "data-first": "", onclick: () => finish(false) }, "Finish"));
+      dialog.foot.replaceChildren(...actions); dialog.querySelector("[data-first]")?.focus();
+    };
+    render();
+  }, { stay: true });
+  return d;
+}
 function settings() {
   sheet("Settings", d => {
     const group = (k, title, options) => el("fieldset", {}, el("legend", {}, el("h3", {}, title)), el(".choices", { role: "radiogroup", "aria-label": title }, options.map(([v, text]) => el("button.btn", { role: "radio", "aria-checked": String(app.board.choices[k] === v), onclick: e => { choose(k, v); for (const b of e.currentTarget.parentNode.children) b.setAttribute("aria-checked", String(b === e.currentTarget)); } }, text))));
     d.body.append(group("look", "How the board looks", [["list", "List and places"], ["cards", "Cards"], ["columns", "Columns"], ["map", "Map"]]), group("theme", "Colors", [["system", "Like Windows"], ["light", "Light"], ["dark", "Dark"]]),
+      el("div", {}, el("h3", {}, "Getting started"), el("p.soft", {}, "Review the Daily, topic vault, and Archive model."), el("button.btn", { onclick: () => { d.close(); welcomeGuide(); } }, "Show welcome guide")),
       el("div", {}, el("h3", {}, "Keyboard"), el("dl.keys", {}, [["/", "Search"], ["Arrows", "Walk through the skills"], ["Enter", "Open the skill"], ["M", "Move it to another place"], ["X", "Select or unselect a skill (List and Cards)"], ["Esc", "Close"], ["Ctrl+S", "Save the text you are editing"], ["Ctrl+Enter", "Open the skill or link under the cursor"], ["Esc, Tab", "Leave the text"]].flatMap(([k, t]) => [el("dt", {}, k), el("dd", {}, t)]))),
       el("p.soft", {}, `Folder of this app's data: ${app.board.practice ? "practice copy" : "skill-manager\\data"}. Backups: before every change.`));
     d.foot.append(el("button.btn.main", { onclick: () => d.close() }, "Done"));
